@@ -31,12 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.floor
 
-private const val GRID = 32
 private val Bg = Color(0xFF10131A)
 private val Panel = Color(0xFF1A202B)
 private val Accent = Color(0xFF9B86FF)
 private val TextMain = Color(0xFFF0F2F8)
 private val TextMuted = Color(0xFF98A2B3)
+private val CanvasSizes = listOf(16, 32, 64, 128)
 
 private enum class DrawTool { PENCIL, ERASER, FILL }
 
@@ -50,8 +50,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DaSpriteEditor() {
     val context = LocalContext.current
-    val pixels = remember { mutableStateListOf<Int>().apply { repeat(GRID * GRID) { add(0) } } }
-    val undoStack = remember { mutableStateListOf<List<Int>>() }
+    var gridSize by remember { mutableIntStateOf(32) }
+    val pixels = remember(gridSize) {
+        mutableStateListOf<Int>().apply { repeat(gridSize * gridSize) { add(0) } }
+    }
+    val undoStack = remember(gridSize) { mutableStateListOf<List<Int>>() }
     var activeColor by remember { mutableIntStateOf(0xFF171923.toInt()) }
     var activeTool by remember { mutableStateOf(DrawTool.PENCIL) }
     var gridVisible by remember { mutableStateOf(true) }
@@ -63,9 +66,10 @@ private fun DaSpriteEditor() {
 
     fun paintAt(x: Float, y: Float, width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
-        val col = floor((x / width) * GRID).toInt().coerceIn(0, GRID - 1)
-        val row = floor((y / height) * GRID).toInt().coerceIn(0, GRID - 1)
-        val index = row * GRID + col
+        val col = floor((x / width) * gridSize).toInt().coerceIn(0, gridSize - 1)
+        val row = floor((y / height) * gridSize).toInt().coerceIn(0, gridSize - 1)
+        val index = row * gridSize + col
+
         when (activeTool) {
             DrawTool.PENCIL -> pixels[index] = activeColor
             DrawTool.ERASER -> pixels[index] = 0
@@ -73,19 +77,19 @@ private fun DaSpriteEditor() {
                 val target = pixels[index]
                 if (target == activeColor) return
                 val queue = ArrayDeque<Int>()
-                val visited = BooleanArray(GRID * GRID)
+                val visited = BooleanArray(gridSize * gridSize)
                 queue.add(index)
                 while (queue.isNotEmpty()) {
                     val current = queue.removeFirst()
                     if (current !in pixels.indices || visited[current] || pixels[current] != target) continue
                     visited[current] = true
                     pixels[current] = activeColor
-                    val cx = current % GRID
-                    val cy = current / GRID
+                    val cx = current % gridSize
+                    val cy = current / gridSize
                     if (cx > 0) queue.add(current - 1)
-                    if (cx < GRID - 1) queue.add(current + 1)
-                    if (cy > 0) queue.add(current - GRID)
-                    if (cy < GRID - 1) queue.add(current + GRID)
+                    if (cx < gridSize - 1) queue.add(current + 1)
+                    if (cy > 0) queue.add(current - gridSize)
+                    if (cy < gridSize - 1) queue.add(current + gridSize)
                 }
             }
         }
@@ -98,7 +102,7 @@ private fun DaSpriteEditor() {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("DaSprite", color = TextMain, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                Text("PIXEL ART STUDIO  •  0.1.0", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                Text("PIXEL ART STUDIO  •  0.2.0", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
             }
             TextButton(enabled = undoStack.isNotEmpty(), onClick = {
                 val previous = undoStack.removeAt(undoStack.lastIndex)
@@ -108,6 +112,45 @@ private fun DaSpriteEditor() {
                 saveUndo()
                 pixels.indices.forEach { pixels[it] = 0 }
             }) { Text("LIMPIAR", color = Color(0xFFFF8B9A), fontSize = 11.sp) }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("TAMAÑO DEL LIENZO", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CanvasSizes.forEach { dimension ->
+                    FilterChip(
+                        modifier = Modifier.weight(1f),
+                        selected = gridSize == dimension,
+                        onClick = { if (gridSize != dimension) gridSize = dimension },
+                        label = {
+                            Text(
+                                dimension.toString(),
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                fontSize = 11.sp
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Accent,
+                            selectedLabelColor = Color.White,
+                            containerColor = Bg,
+                            labelColor = TextMain
+                        )
+                    )
+                }
+            }
+            Text(
+                "Cambiar la resolución crea un lienzo nuevo.",
+                color = TextMuted,
+                fontSize = 9.sp
+            )
         }
 
         Row(
@@ -149,13 +192,13 @@ private fun DaSpriteEditor() {
                 val canvasSide = minOf(maxWidth, maxHeight)
                 Canvas(
                     modifier = Modifier.size(canvasSide).border(1.dp, Color(0xFF4A5362))
-                        .pointerInput(activeTool, activeColor) {
+                        .pointerInput(activeTool, activeColor, gridSize) {
                             detectTapGestures { point ->
                                 saveUndo()
                                 paintAt(point.x, point.y, size.width.toFloat(), size.height.toFloat())
                             }
                         }
-                        .pointerInput(activeTool, activeColor) {
+                        .pointerInput(activeTool, activeColor, gridSize) {
                             detectDragGestures(
                                 onDragStart = { point ->
                                     saveUndo()
@@ -167,22 +210,23 @@ private fun DaSpriteEditor() {
                             )
                         }
                 ) {
-                    val cellW = size.width / GRID
-                    val cellH = size.height / GRID
-                    for (y in 0 until GRID) for (x in 0 until GRID) {
-                        val checker = if ((x / 4 + y / 4) % 2 == 0) Color(0xFF343C49) else Color(0xFF29313D)
+                    val cellW = size.width / gridSize
+                    val cellH = size.height / gridSize
+                    val checkerSize = (gridSize / 8).coerceAtLeast(1)
+                    for (y in 0 until gridSize) for (x in 0 until gridSize) {
+                        val checker = if ((x / checkerSize + y / checkerSize) % 2 == 0) Color(0xFF343C49) else Color(0xFF29313D)
                         drawRect(checker, Offset(x * cellW, y * cellH), Size(cellW, cellH))
                     }
                     pixels.forEachIndexed { index, argb ->
                         if (argb != 0) {
-                            val x = index % GRID
-                            val y = index / GRID
+                            val x = index % gridSize
+                            val y = index / gridSize
                             drawRect(Color(argb), Offset(x * cellW, y * cellH), Size(cellW, cellH))
                         }
                     }
                     if (gridVisible) {
-                        val gridColor = Color.White.copy(alpha = 0.11f)
-                        for (i in 0..GRID) {
+                        val gridColor = Color.White.copy(alpha = if (gridSize >= 64) 0.07f else 0.11f)
+                        for (i in 0..gridSize) {
                             drawLine(gridColor, Offset(i * cellW, 0f), Offset(i * cellW, size.height), 0.6f)
                             drawLine(gridColor, Offset(0f, i * cellH), Offset(size.width, i * cellH), 0.6f)
                         }
@@ -198,7 +242,7 @@ private fun DaSpriteEditor() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("PALETA", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
-                Text("32 × 32 px", color = TextMuted, fontSize = 11.sp)
+                Text("$gridSize × $gridSize px", color = TextMuted, fontSize = 11.sp)
             }
             val palette = listOf(
                 0xFF171923.toInt(), 0xFFFFFFFF.toInt(), 0xFFEF476F.toInt(),
@@ -228,7 +272,7 @@ private fun DaSpriteEditor() {
                     Text("#%06X".format(0xFFFFFF and activeColor), color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
-                    onClick = { exportPng(context, pixels.toIntArray()) },
+                    onClick = { exportPng(context, pixels.toIntArray(), gridSize) },
                     colors = ButtonDefaults.buttonColors(containerColor = Accent),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
@@ -238,10 +282,10 @@ private fun DaSpriteEditor() {
     }
 }
 
-private fun exportPng(context: android.content.Context, pixels: IntArray) {
-    val bitmap = Bitmap.createBitmap(GRID, GRID, Bitmap.Config.ARGB_8888)
-    bitmap.setPixels(pixels, 0, GRID, 0, 0, GRID, GRID)
-    val name = "DaSprite_" + System.currentTimeMillis() + ".png"
+private fun exportPng(context: android.content.Context, pixels: IntArray, gridSize: Int) {
+    val bitmap = Bitmap.createBitmap(gridSize, gridSize, Bitmap.Config.ARGB_8888)
+    bitmap.setPixels(pixels, 0, gridSize, 0, 0, gridSize, gridSize)
+    val name = "DaSprite_${gridSize}x${gridSize}_" + System.currentTimeMillis() + ".png"
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -250,12 +294,17 @@ private fun exportPng(context: android.content.Context, pixels: IntArray) {
     }
     val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
     if (uri != null) {
-        context.contentResolver.openOutputStream(uri)?.use {
+        val saved = context.contentResolver.openOutputStream(uri)?.use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        } ?: false
+        if (saved) {
+            val completed = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            context.contentResolver.update(uri, completed, null, null)
+            Toast.makeText(context, "PNG guardado en Pictures/DaSprite", Toast.LENGTH_SHORT).show()
+        } else {
+            context.contentResolver.delete(uri, null, null)
+            Toast.makeText(context, "No se pudo escribir el PNG", Toast.LENGTH_SHORT).show()
         }
-        val completed = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-        context.contentResolver.update(uri, completed, null, null)
-        Toast.makeText(context, "PNG guardado en Pictures/DaSprite", Toast.LENGTH_SHORT).show()
     } else {
         Toast.makeText(context, "No se pudo exportar el PNG", Toast.LENGTH_SHORT).show()
     }
